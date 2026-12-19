@@ -1,12 +1,29 @@
 from singleton import Singleton
 import sqlite3
 import os
+import sys
+from dotenv import load_dotenv
+
+load_dotenv()
+
+
+def get_home_path():
+    load_dotenv()
+    hpath = os.environ.get('STASZEKHOME')
+    if not hpath:
+        sys.exit(
+            "STASZEKHOME is not set. Add it to .env or export it, e.g.\n"
+            "  STASZEKHOME=/path/to/bot/home/"
+        )
+    return os.path.join(os.path.expanduser(hpath), '')
+
+
 @Singleton
 class dbConnector(object):
 
     def __init__(self):
-        hpath=os.environ.get('STASZEKHOME')
-        self.__conn = sqlite3.connect(hpath+'staszek.db',check_same_thread=False)
+        hpath = get_home_path()
+        self.__conn = sqlite3.connect(os.path.join(hpath, 'staszek.db'), check_same_thread=False)
         pass
 
     def __str__(self):

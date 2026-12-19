@@ -8,23 +8,25 @@ Staszek was build for a friends Telegram Group, so if you do not have any friend
 It is still under development in beta testing phase.
 
 ## Requirements
-Python 3
-with modules installed:
-- [Python Telegram Bot](https://github.com/python-telegram-bot/python-telegram-bot)
+Python 3.9+
+with modules installed (see `requirements.txt`):
+- [Python Telegram Bot](https://github.com/python-telegram-bot/python-telegram-bot) v22 (`python-telegram-bot[job-queue]`)
 - [PyParsing](https://github.com/pyparsing/pyparsing)
+- [python-dotenv](https://github.com/theskumar/python-dotenv)
 
 ## Installation
 
 - Download and unzip last version of software from this repository.
 - Create a directory for bot files - I'll call it bot home from now.
-- Set environment variable: STASZEKHOME=_bot home path_
 - Copy _staszek.db_ from repository to bot home directory
-- Edit database with your favourite tool:
-```sql
-update settings set value=YOUR_TELEGRAM_USER_ID where key='owner';
-update settings set value=BOT_TOKEN where key='token';
-update settings set value=BOT_HOME_PAT where key='rpath';
+- Create a `.env` file in the software directory:
 ```
+DEBUG=False
+STASZEKHOME=/path/to/bot/home/
+TELEGRAM_TOKEN=BOT_TOKEN
+ADMIN_IDS=YOUR_TELEGRAM_USER_ID
+```
+`ADMIN_IDS` can be a comma-separated list. Token and owner still fall back to the database if those keys are missing from `.env`.
 - start bot with command: python3 app.py
 
 ###Set service in linux
