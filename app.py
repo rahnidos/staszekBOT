@@ -17,9 +17,11 @@ import inspect
 import logging
 import sys
 import os
+from datetime import datetime
 from random import randint, choice, shuffle, seed, sample, uniform
-from time import time, localtime, strftime
+from time import time
 from threading import Thread
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from texts import *
 
 _debug = os.environ.get('DEBUG', '').strip().lower() in ('1', 'true', 'yes', 'on')
@@ -27,6 +29,23 @@ logging.basicConfig(
     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
     level=logging.DEBUG if _debug else logging.INFO,
 )
+
+try:
+    MAX_MANA = int(os.environ.get('MAX_MANA', '3600'))
+except ValueError as exc:
+    raise ValueError('MAX_MANA must be a positive integer') from exc
+if MAX_MANA < 1:
+    raise ValueError('MAX_MANA must be a positive integer')
+
+timezone_name = os.environ.get('TZ')
+try:
+    DISPLAY_TIMEZONE = (
+        ZoneInfo(timezone_name)
+        if timezone_name
+        else datetime.now().astimezone().tzinfo
+    )
+except ZoneInfoNotFoundError as exc:
+    raise ValueError(f'TZ is not a valid IANA timezone: {timezone_name}') from exc
 
 hpath = get_home_path()
 lastseed = time()
@@ -237,33 +256,42 @@ async def rollLocation(update, context):
 async def rollChannelPic(update, context):
     global mana
     addFriend(update, context)
-    path = 'resources/test.png'
     chid = update.message.chat.id
-    if chid > 0:
-        await answerTxt(update, context, t['notallowed'])
-        return True
-    chdir = hpath + str(chid)
-    if not os.path.isdir(chdir):
-        await answerTxt(update, context, t['notallowed'])
-        return True
-    udir = chdir + '/' + str(update.message.from_user.id)
-    if os.path.isdir(udir):
-        await answerPicFromPath(update, context, randomPicFromPath(udir), t['freeroll'])
+    uid = update.message.from_user.id
+    if db.hasPhotos(uid):
+        photo_channel = str(uid)
+        free_roll = True
+    elif db.hasPhotos(chid):
+        photo_channel = str(chid)
+        free_roll = False
     else:
+        await answerTxt(update, context, t['notallowed'])
+        return True
+
+    if not free_roll:
         if chid not in mana:
             mana[chid] = 0
-        if mana[chid] < time():
-            m = randint(1, 3600)
-            mana[chid] = time() + m
-            newtime = localtime(mana[chid])
-            await answerPicFromPath(
-                update,
-                context,
-                randomPicFromPath(chdir),
-                t['countdown'] + str(m) + 's (' + strftime("%H:%M:%S", newtime) + ')',
-            )
-        else:
+        if mana[chid] >= time():
             await answerTxt(update, context, t['nomana'])
+            return True
+
+    photo_file = db.takeRandomPhoto(photo_channel)
+    if not photo_file:
+        await answerTxt(update, context, t['notallowed'])
+        return True
+    photo_path = _resolve_pic_path(photo_file)
+    if not os.path.isfile(photo_path):
+        await answerTxt(update, context, t['error'])
+        return True
+
+    if free_roll:
+        caption = t['freeroll']
+    else:
+        m = randint(1, MAX_MANA)
+        mana[chid] = time() + m
+        newtime = datetime.fromtimestamp(mana[chid], DISPLAY_TIMEZONE)
+        caption = t['countdown'] + str(m) + 's (' + newtime.strftime("%H:%M:%S") + ')'
+    await answerPicFromPath(update, context, photo_path, caption)
     return True
 
 
@@ -303,6 +331,80 @@ async def addChannel(update, context):
             except OSError:
                 ret = t['error']
     await answerTxt(update, context, ret)
+
+
+def _resolve_pic_path(path):
+    pics_root = os.path.realpath(os.path.join(hpath, 'pics'))
+    resolved = os.path.realpath(os.path.join(pics_root, path))
+    if os.path.commonpath((pics_root, resolved)) != pics_root:
+        raise ValueError('Photo paths must be inside STASZEKHOME/pics')
+    return resolved
+
+
+def _list_pic_files(folder, excluded_roots=()):
+    pics_root = os.path.realpath(os.path.join(hpath, 'pics'))
+    excluded = {os.path.realpath(path) for path in excluded_roots}
+    found = set()
+    for root, dirs, files in os.walk(folder):
+        dirs[:] = [
+            name for name in dirs
+            if os.path.realpath(os.path.join(root, name)) not in excluded
+        ]
+        for name in files:
+            if os.path.splitext(name)[1].lower() not in {'.jpg', '.gif', '.png'}:
+                continue
+            path = os.path.join(root, name)
+            found.add(os.path.relpath(path, pics_root).replace(os.sep, '/'))
+    return found
+
+
+def _sync_photo_files(channel, files):
+    existing = db.getPhotos(channel)
+    for file, _count in existing or []:
+        if file not in files:
+            db.removePhoto(channel, file)
+    for file in files:
+        db.addPhoto(channel, file)
+
+
+async def scanPicFolders(update, context):
+    channels = db.getChannelPhotoFolders()
+    if not channels:
+        await answerTxt(update, context, t['error'])
+        return True
+
+    friend_folders = {}
+    friends = db.getFriendPhotoFolders()
+    if friends:
+        for chid, uid, folder in friends:
+            friend_folders.setdefault(str(chid), []).append((str(uid), folder))
+
+    for chid, channel_folder in channels:
+        chid = str(chid)
+        channel_folder = _resolve_pic_path(channel_folder) if channel_folder else None
+        if channel_folder and not os.path.isdir(channel_folder):
+            channel_folder = None
+
+        user_folders = []
+        for uid, folder in friend_folders.get(chid, []):
+            friend_folder = (
+                _resolve_pic_path(folder)
+                if folder
+                else os.path.join(channel_folder, uid) if channel_folder else None
+            )
+            if friend_folder and os.path.isdir(friend_folder):
+                user_folders.append((uid, friend_folder))
+
+        if channel_folder:
+            _sync_photo_files(
+                chid,
+                _list_pic_files(channel_folder, [folder for _, folder in user_folders]),
+            )
+        for uid, friend_folder in user_folders:
+            _sync_photo_files(uid, _list_pic_files(friend_folder))
+
+    await answerTxt(update, context, 'OK')
+    return True
 
 
 async def addSticker(update, context):
@@ -544,6 +646,7 @@ def main():
     application.add_handler(CommandHandler('chadmins', printChAdmins, filters=owner_filter))
     application.add_handler(CommandHandler('help', help))
     application.add_handler(CommandHandler('addchannel', addChannel, filters=owner_filter))
+    application.add_handler(CommandHandler('pscan', scanPicFolders, filters=owner_filter))
     application.add_handler(CommandHandler('addrollsticker', addRollSticker, filters=owner_filter))
     application.add_handler(MessageHandler(filters.StatusUpdate.LEFT_CHAT_MEMBER, rmFriend))
 

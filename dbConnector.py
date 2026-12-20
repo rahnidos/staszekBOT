@@ -116,6 +116,65 @@ class dbConnector(object):
         q = "select chid, name from friends join channel on friends.chid=channel.id where friends.user=%d" % (uid)
         ret=self.select_list(q)
         return ret
+    def getChannelPhotoFolders(self):
+        q = "select id, pfolder from channel"
+        return self.select_list(q)
+    def getFriendPhotoFolders(self):
+        q = "select chid, user, pfolder from friends"
+        return self.select_list(q)
+    def hasPhotos(self, channel):
+        q = "select 1 from photos where channel=? limit 1"
+        cur = self.__conn.cursor()
+        cur.execute(q, (str(channel),))
+        row = cur.fetchone()
+        cur.close()
+        return row is not None
+    def takeRandomPhoto(self, channel):
+        with self.__conn:
+            cur = self.__conn.cursor()
+            try:
+                cur.execute("begin immediate")
+                cur.execute(
+                    "select file from photos where channel=? and count=0 order by random() limit 1",
+                    (str(channel),),
+                )
+                row = cur.fetchone()
+                if row is None:
+                    cur.execute("update photos set count=0 where channel=?", (str(channel),))
+                    cur.execute(
+                        "select file from photos where channel=? and count=0 order by random() limit 1",
+                        (str(channel),),
+                    )
+                    row = cur.fetchone()
+                if row is not None:
+                    cur.execute(
+                        "update photos set count=1 where channel=? and file=?",
+                        (str(channel), row[0]),
+                    )
+                return row[0] if row is not None else False
+            finally:
+                cur.close()
+    def getPhotos(self, channel):
+        q = "select file, count from photos where channel=?"
+        cur = self.__conn.cursor()
+        cur.execute(q, (str(channel),))
+        rows = cur.fetchall()
+        cur.close()
+        return rows
+    def addPhoto(self, channel, file):
+        q = "insert into photos (channel, file, count) values (?, ?, 0) on conflict(channel, file) do nothing"
+        cur = self.__conn.cursor()
+        cur.execute(q, (str(channel), file))
+        self.__conn.commit()
+        cur.close()
+        return True
+    def removePhoto(self, channel, file):
+        q = "delete from photos where channel=? and file=?"
+        cur = self.__conn.cursor()
+        cur.execute(q, (str(channel), file))
+        self.__conn.commit()
+        cur.close()
+        return True
     def addAnswer(self,question,answer):
         q = "insert into answers (id,answer,question) values((select max(id) from answers)+1,'%s','%s')" % (answer,question)
         ret=self.execute(q)
