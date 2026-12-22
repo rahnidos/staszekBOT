@@ -1,5 +1,6 @@
 from singleton import Singleton
 import sqlite3
+import json
 import os
 import sys
 from dotenv import load_dotenv
@@ -78,9 +79,16 @@ class dbConnector(object):
         ret = self.select_list(q)
         return ret
     def getRandomAnswer(self,quest):
-        q = "select answer from answers where question='%s' ORDER BY RANDOM() LIMIT 1;" % (quest)
-        ret = self.select_single(q)
-        return ret
+        cur = self.__conn.cursor()
+        try:
+            cur.execute(
+                "select answer from answers where question=? ORDER BY RANDOM() LIMIT 1",
+                (quest,),
+            )
+            row = cur.fetchone()
+        finally:
+            cur.close()
+        return row[0] if row else False
     def getRolls(self):
         q = "select thing, func from rolls"
         list = self.select_list(q)
@@ -179,10 +187,21 @@ class dbConnector(object):
         q = "insert into answers (id,answer,question) values((select max(id) from answers)+1,'%s','%s')" % (answer,question)
         ret=self.execute(q)
         return ret
-    def addRollSticker(self,comm,alias):
-        q = "insert into rolls (thing,func) values('%s','%s')" %(alias,comm)
-        ret=self.execute(q)
-        return ret
+    def addRollSticker(self, alias, tag):
+        action = json.dumps({'action': 'sticker', 'tag': tag}, separators=(',', ':'))
+        cur = self.__conn.cursor()
+        try:
+            cur.execute(
+                "insert into rolls (thing, func) values (?, ?)",
+                (alias, action),
+            )
+            self.__conn.commit()
+        except sqlite3.IntegrityError:
+            self.__conn.rollback()
+            return False
+        finally:
+            cur.close()
+        return True
     def getAreas(self,tag=''):
         if tag:
             q="select minlat,maxlat,minlong,maxlong,w,INSTR(name, '%s') tag  from areas where tag>0"% (tag)

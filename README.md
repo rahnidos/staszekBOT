@@ -21,12 +21,12 @@ with modules installed (see `requirements.txt`):
 - Copy _staszek.db_ from repository to bot home directory
 - Create a `.env` file in the software directory:
 ```
-DEBUG=False
 STASZEKHOME=/path/to/bot/home/
 TELEGRAM_TOKEN=BOT_TOKEN
 ADMIN_IDS=YOUR_TELEGRAM_USER_ID
 ```
 `ADMIN_IDS` can be a comma-separated list. Token and owner still fall back to the database if those keys are missing from `.env`.
+The bot logs errors only.
 - start bot with command: python3 app.py
 
 ###Set service in linux
@@ -88,7 +88,7 @@ There are some prepared things that can 'rolled':
 Friends are special people which can do more things. To became a friend you must /roll pic on a group (only this group).
 /who - you can be chosen by this command for a special task (/who will go for a beer?)
 /addpic - you can add new group pictures (do it on private chat with bot). If you are friend on more than one group, you'll be asked to choose one. Then if there is a _special friend_ on group you'll have to choose if the photo is for him or for everyone. At the end just upload the photo into conversation.
-*Special Friend* - when he doing _/roll pic_ pictures are taken from different folder. But it cost no time to roll again. To create a special friend, you must create a subfolder with user id as a name inside group folder in home directory.
+*Special Friend* - when he doing _/roll pic_ pictures are taken from different folder. But it cost no time to roll again. Group pictures added with _/addpic_ are saved under the channel's `pfolder` inside `STASZEKHOME/pics`. A `pfolder` value may be a folder name relative to `pics` or a path starting with `pics/` relative to `STASZEKHOME`. Photos for a special friend use that friend's `pfolder` from the `friends` table; when it is empty, the bot uses a subfolder named with the friend's user id inside the channel's `pfolder`.
 
 ## Admin commands
 There are some commands which are allowed only for bot owner:
